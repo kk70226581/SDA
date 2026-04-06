@@ -11,9 +11,20 @@ const jwt = require('jsonwebtoken');
 exports.register = async (req, res) => {
   try {
     const { username, email, password } = req.body;
+    const normalizedUsername = username?.trim();
+    const normalizedEmail = email?.trim().toLowerCase();
+
+    if (!normalizedUsername || !normalizedEmail || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Username, email, and password are required'
+      });
+    }
 
     // Check if user already exists
-    const existingUser = await User.findOne({ $or: [{ email }, { username }] });
+    const existingUser = await User.findOne({
+      $or: [{ email: normalizedEmail }, { username: normalizedUsername }]
+    });
     if (existingUser) {
       return res.status(400).json({ 
         success: false, 
@@ -22,7 +33,11 @@ exports.register = async (req, res) => {
     }
 
     // Create new user
-    const user = new User({ username, email, password });
+    const user = new User({
+      username: normalizedUsername,
+      email: normalizedEmail,
+      password
+    });
     await user.save();
 
     // Generate token
@@ -43,9 +58,10 @@ exports.register = async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(400).json({ 
+    console.error('Register error:', error);
+    res.status(500).json({ 
       success: false, 
-      message: error.message 
+      message: 'Unable to register user'
     });
   }
 };
@@ -56,9 +72,17 @@ exports.register = async (req, res) => {
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = email?.trim().toLowerCase();
+
+    if (!normalizedEmail || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email and password are required'
+      });
+    }
 
     // Find user by email
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
       return res.status(401).json({ 
         success: false, 
@@ -93,9 +117,10 @@ exports.login = async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(400).json({ 
+    console.error('Login error:', error);
+    res.status(500).json({ 
       success: false, 
-      message: error.message 
+      message: 'Unable to log in'
     });
   }
 };

@@ -227,12 +227,12 @@ const Timer = () => {
     }
   };
 
-  const saveCompletedSession = useCallback(async () => {
+  const saveCompletedSession = useCallback(async (sessionType) => {
     const completedSession = {
       id: Date.now(),
-      type: 'Work',
-      task: currentTask || 'Untitled focus block',
-      duration: Math.floor(durations.Work / 60),
+      type: sessionType,
+      task: sessionType === 'Work' ? (currentTask || 'Untitled focus block') : sessionType,
+      duration: Math.floor(durations[sessionType] / 60),
       distractionCount,
       createdAt: new Date().toISOString()
     };
@@ -246,10 +246,10 @@ const Timer = () => {
     try {
       await sessionService.createSession({
         userId: authUser.userId,
-        sessionType: 'Work',
+        sessionType,
         durationMinutes: completedSession.duration,
         subject: completedSession.task,
-        focusLevel: 5
+        focusLevel: sessionType === 'Work' ? 5 : 1
       });
     } catch (error) {
       console.error('Unable to sync session to backend', error);
@@ -260,12 +260,12 @@ const Timer = () => {
     if (!isRunning) return undefined;
 
     const transitionState = () => {
+      saveCompletedSession(state);
       let nextState = 'Work';
 
       if (state === 'Work') {
         const nextCompletedWorkSessions = completedWorkSessions + 1;
         setCompletedWorkSessions(nextCompletedWorkSessions);
-        saveCompletedSession();
         nextState = nextCompletedWorkSessions % 4 === 0 ? 'Long Break' : 'Short Break';
       }
 

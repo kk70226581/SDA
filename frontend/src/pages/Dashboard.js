@@ -8,6 +8,42 @@ import { sessionService } from '../services/sessionService';
 import { getStoredSessionHistory, subscribeToSessionHistory } from '../utils/sessionHistoryStorage';
 import './Dashboard.css';
 
+const normalizeSessionsResponse = (response) => {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.data?.data)) return response.data.data;
+  return [];
+};
+
+const buildStatsFromSessions = (savedSessions) => {
+  const totalFocusTime = savedSessions
+    .filter((session) => (session.sessionType || session.type) === 'Work')
+    .reduce((sum, session) => sum + (session.durationMinutes || session.duration || 0), 0);
+
+  return {
+    totalSessions: savedSessions.length,
+    totalFocusTime,
+    averageFocusLevel:
+      savedSessions.length > 0
+        ? savedSessions.reduce((sum, session) => sum + (session.focusLevel || 0), 0) / savedSessions.length
+        : 0,
+    currentStreak: savedSessions.length > 0 ? 1 : 0
+  };
+};
+
+const mapSessionsForDisplay = (savedSessions, fallbackName = 'User') =>
+  savedSessions.map((session, index) => ({
+    id: session._id || session.id || index,
+    date: session.date
+      ? new Date(session.date).toLocaleString()
+      : session.createdAt
+        ? new Date(session.createdAt).toLocaleString()
+        : fallbackName,
+    type: session.sessionType || session.type,
+    duration: session.durationMinutes || session.duration || 0,
+    focusLevel: session.focusLevel || 0
+  }));
+
 const Dashboard = () => {
   const [stats, setStats] = useState({
     totalSessions: 0,
@@ -20,85 +56,61 @@ const Dashboard = () => {
   useEffect(() => {
     const authUser = getStoredAuth();
     const rawState = localStorage.getItem(getUserStorageKey('focus-timer-dashboard-state'));
+    const loadLocalDashboard = () => {
+      const localSessions = getStoredSessionHistory();
+      const timerState = rawState ? JSON.parse(rawState) : {};
+      const totalSessions = localSessions.length || timerState.completedWorkSessions || 0;
+      const localStats = buildStatsFromSessions(localSessions);
+
+      setStats({
+        totalSessions,
+        totalFocusTime: localStats.totalFocusTime,
+        averageFocusLevel: totalSessions > 0 ? (localStats.averageFocusLevel || 5) : 0,
+        currentStreak: totalSessions > 0 ? 1 : 0
+      });
+
+      setSessions(mapSessionsForDisplay(localSessions, authUser?.username || 'User'));
+    };
+
     const loadDashboard = async () => {
       try {
         if (authUser?.userId) {
           const response = await sessionService.getUserSessions(authUser.userId, { limit: 50 });
-          const savedSessions = Array.isArray(response.data) ? response.data : [];
-          const totalFocusTime = savedSessions
-            .filter((session) => session.sessionType === 'Work')
-            .reduce((sum, session) => sum + (session.durationMinutes || 0), 0);
+          const savedSessions = normalizeSessionsResponse(response);
 
-          setStats({
-            totalSessions: savedSessions.length,
-            totalFocusTime,
-            averageFocusLevel:
-              savedSessions.length > 0
-                ? savedSessions.reduce((sum, session) => sum + (session.focusLevel || 0), 0) / savedSessions.length
-                : 0,
-            currentStreak: savedSessions.length > 0 ? 1 : 0
-          });
+          if (savedSessions.length > 0) {
+            setStats(buildStatsFromSessions(savedSessions));
+            setSessions(mapSessionsForDisplay(savedSessions, authUser.username || 'User'));
+            return;
+          }
 
-          setSessions(
-            savedSessions.map((session, index) => ({
-              id: session._id || index,
-              date: new Date(session.date).toLocaleString(),
-              type: session.sessionType,
-              duration: session.durationMinutes,
-              focusLevel: session.focusLevel || 0
-            }))
-          );
+          loadLocalDashboard();
           return;
         }
 
-        const localSessions = getStoredSessionHistory();
-        const timerState = rawState ? JSON.parse(rawState) : {};
-        const totalSessions = localSessions.length || timerState.completedWorkSessions || 0;
-        const totalFocusTime = localSessions.reduce((sum, session) => sum + (session.duration || 0), 0);
-
-        setStats({
-          totalSessions,
-          totalFocusTime,
-          averageFocusLevel: totalSessions > 0 ? 5 : 0,
-          currentStreak: totalSessions > 0 ? 1 : 0
-        });
-
-        setSessions(
-          localSessions.map((session, index) => ({
-            id: session.id || index,
-            date: session.createdAt ? new Date(session.createdAt).toLocaleString() : (authUser?.username || 'User'),
-            type: session.type,
-            duration: session.duration,
-            focusLevel: 5
-          }))
-        );
+        loadLocalDashboard();
       } catch (error) {
         console.error('Unable to read dashboard state', error);
-        setSessions([]);
+        loadLocalDashboard();
       }
     };
 
     loadDashboard();
 
     return subscribeToSessionHistory((localSessions) => {
-      if (authUser?.userId) return;
+      if (authUser?.userId) {
+        loadDashboard();
+        return;
+      }
 
-      const totalFocusTime = localSessions.reduce((sum, session) => sum + (session.duration || 0), 0);
+      const localStats = buildStatsFromSessions(localSessions);
       setStats({
         totalSessions: localSessions.length,
-        totalFocusTime,
-        averageFocusLevel: localSessions.length > 0 ? 5 : 0,
+        totalFocusTime: localStats.totalFocusTime,
+        averageFocusLevel: localSessions.length > 0 ? (localStats.averageFocusLevel || 5) : 0,
         currentStreak: localSessions.length > 0 ? 1 : 0
       });
-      setSessions(
-        localSessions.map((session, index) => ({
-          id: session.id || index,
-          date: session.createdAt ? new Date(session.createdAt).toLocaleString() : (authUser?.username || 'User'),
-          type: session.type,
-          duration: session.duration,
-          focusLevel: 5
-        }))
-      );
+      setSessions(mapSessionsForDisplay(localSessions, authUser?.username || 'User'));
     });
   }, []);
 

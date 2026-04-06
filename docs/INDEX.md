@@ -37,6 +37,13 @@ This folder contains detailed documentation for the Focus Timer project.
    - Results and conclusion
    - Mermaid diagrams for architecture and state flow
 
+5. **[SDA_PPT_CONTENT.md](./SDA_PPT_CONTENT.md)** - Presentation-ready PPT content
+   - Slide-by-slide structure
+   - Key speaking points
+   - Architecture and state diagrams
+   - Viva questions
+   - Demo flow for final presentation
+
 ### Backend Documentation
 
 #### State Pattern Implementation
