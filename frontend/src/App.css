@@ -1,0 +1,38 @@
+/**
+ * App Styles
+ */
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  transition: background 0.3s ease;
+}
+
+.app-dark {
+  background: radial-gradient(circle at top, #1e293b 0%, #0f172a 58%, #020617 100%);
+}
+
+.app-light {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.app-content {
+  flex: 1;
+  padding: 2rem;
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+@media (max-width: 768px) {
+  .app-content {
+    padding: 1rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-content {
+    padding: 0.75rem;
+  }
+}
