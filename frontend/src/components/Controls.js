@@ -12,7 +12,9 @@ const Controls = ({
   onResume,
   onReset,
   soundEnabled,
+  voiceEnabled,
   onToggleSound,
+  onToggleVoice,
   onAddMinute,
   onSkipForward
 }) => {
@@ -22,22 +24,18 @@ const Controls = ({
         {!isRunning ? (
           <>
             <button className="btn btn-primary" onClick={onResume || onStart}>
-              <span className="btn-icon">Start</span>
               Start
             </button>
             <button className="btn btn-secondary" onClick={onReset}>
-              <span className="btn-icon">Reset</span>
               Reset
             </button>
           </>
         ) : (
           <>
             <button className="btn btn-warning" onClick={onPause}>
-              <span className="btn-icon">Pause</span>
               Pause
             </button>
             <button className="btn btn-secondary" onClick={onReset}>
-              <span className="btn-icon">Reset</span>
               Reset
             </button>
           </>
@@ -47,7 +45,12 @@ const Controls = ({
       <div className="secondary-controls">
         <button type="button" className="sound-toggle" onClick={onToggleSound}>
           <span className={`sound-toggle-dot ${soundEnabled ? 'enabled' : 'muted'}`}></span>
-          {soundEnabled ? 'Sound On' : 'Sound Off'}
+          {soundEnabled ? 'Tone On' : 'Tone Off'}
+        </button>
+
+        <button type="button" className="sound-toggle" onClick={onToggleVoice}>
+          <span className={`sound-toggle-dot ${voiceEnabled ? 'enabled' : 'muted'}`}></span>
+          {voiceEnabled ? 'Voice On' : 'Voice Off'}
         </button>
 
         <button type="button" className="utility-btn" onClick={onAddMinute}>

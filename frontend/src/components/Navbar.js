@@ -40,6 +40,16 @@ const Navbar = () => {
             </Link>
           </li>
           <li>
+            <Link to="/rewards" className="navbar-link">
+              Rewards
+            </Link>
+          </li>
+          <li>
+            <Link to="/progress" className="navbar-link">
+              Progress
+            </Link>
+          </li>
+          <li>
             <Link to="/settings" className="navbar-link">
               Settings
             </Link>

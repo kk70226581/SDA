@@ -1,0 +1,206 @@
+.progress-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1rem 0 2.5rem;
+  color: #fffaf5;
+}
+
+.progress-hero,
+.stat-strip,
+.progress-grid {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.progress-hero {
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 0.34fr);
+  margin-bottom: 0.85rem;
+}
+
+.progress-hero > div,
+.progress-score-card,
+.stat-strip article,
+.progress-card {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 1rem;
+  background: rgba(10, 16, 28, 0.76);
+  box-shadow: 0 22px 58px rgba(4, 8, 18, 0.2);
+  backdrop-filter: blur(18px);
+}
+
+.progress-hero > div,
+.progress-score-card,
+.stat-strip article,
+.progress-card {
+  padding: 1rem;
+}
+
+.progress-kicker {
+  color: #99f6e4;
+  font-size: 0.74rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.progress-hero h1 {
+  margin: 0.55rem 0 0;
+  font-size: clamp(2.4rem, 6vw, 4rem);
+  line-height: 0.96;
+}
+
+.progress-score-card,
+.stat-strip article {
+  display: grid;
+  gap: 0.36rem;
+}
+
+.progress-score-card strong {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.progress-score-card small,
+.stat-strip span,
+.progress-log small,
+.progress-log p {
+  color: rgba(255, 244, 235, 0.72);
+}
+
+.stat-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 0.85rem;
+}
+
+.stat-strip strong {
+  font-size: 1.45rem;
+}
+
+.progress-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 0.9rem;
+}
+
+.progress-week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.4rem;
+  height: 150px;
+  align-items: end;
+}
+
+.progress-week-chart span {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 0.35rem;
+  height: 100%;
+  color: rgba(255, 242, 233, 0.65);
+  text-align: center;
+}
+
+.progress-week-chart i {
+  align-self: end;
+  min-height: 8px;
+  border-radius: 999px 999px 0.35rem 0.35rem;
+  background: linear-gradient(180deg, #2dd4bf 0%, #fb923c 100%);
+}
+
+.progress-missions {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.progress-missions div {
+  display: grid;
+  grid-template-columns: 80px 48px;
+  gap: 0.5rem;
+  align-items: center;
+  color: rgba(255, 244, 235, 0.82);
+  font-weight: 800;
+}
+
+.progress-missions div.done {
+  color: #99f6e4;
+}
+
+.progress-missions i {
+  grid-column: 1 / -1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.progress-missions em {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #fb923c 0%, #2dd4bf 100%);
+}
+
+.progress-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.progress-badges span {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 242, 233, 0.45);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.progress-badges span.unlocked {
+  border-color: rgba(45, 212, 191, 0.32);
+  background: rgba(45, 212, 191, 0.12);
+  color: #ccfbf1;
+}
+
+.log-panel {
+  grid-column: 1 / -1;
+}
+
+.progress-log {
+  display: grid;
+  gap: 0.58rem;
+}
+
+.progress-log article {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.75rem 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.8rem;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.progress-log span {
+  display: grid;
+  gap: 0.18rem;
+}
+
+.progress-log b {
+  color: #99f6e4;
+}
+
+@media (max-width: 840px) {
+  .progress-hero,
+  .stat-strip,
+  .progress-grid {
+    grid-template-columns: 1fr;
+  }
+}

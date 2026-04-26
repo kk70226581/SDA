@@ -8,6 +8,15 @@ import Controls from '../components/Controls';
 import { getUserStorageKey } from '../utils/authStorage';
 import { sessionService } from '../services/sessionService';
 import {
+  badgeCatalog,
+  calculateSessionPoints,
+  calculateStreak,
+  clockStyleCatalog,
+  dailyMissionCatalog,
+  getLevelInfo,
+  getLocalDateKey
+} from '../utils/focusGame';
+import {
   getStoredSettings,
   subscribeToSettingsChanges
 } from '../utils/userSettingsStorage';
@@ -20,10 +29,60 @@ import './Timer.css';
 
 const stateSequence = ['Work', 'Short Break', 'Long Break'];
 
-const stateDescriptions = {
-  Work: 'Deep focus sprint for classwork, revision, or assignments.',
-  'Short Break': 'Quick reset to stand up, breathe, and recharge.',
-  'Long Break': 'A fuller pause after four strong work sessions.'
+const coachLines = {
+  Work: [
+    'Start small. Stay steady.',
+    'Protect this block.',
+    'One focused minute at a time.'
+  ],
+  'Short Break': [
+    'Breathe and reset.',
+    'Look away. Loosen up.',
+    'Good work. Rest now.'
+  ],
+  'Long Break': [
+    'Strong round. Take space.',
+    'Rest deeply.',
+    'You earned a real pause.'
+  ]
+};
+
+const formatVoiceDuration = (seconds) => {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+};
+
+const getSessionGuidance = (sessionName) => {
+  switch (sessionName) {
+    case 'Work':
+      return 'Keep one task in front of you and avoid switching tabs.';
+    case 'Short Break':
+      return 'Look away from the screen, relax your shoulders, and breathe slowly.';
+    case 'Long Break':
+      return 'Stand up, drink water, and give your eyes a real reset.';
+    default:
+      return 'Stay steady and follow the timer.';
+  }
+};
+
+const getSessionVoiceMessage = ({
+  action,
+  sessionName,
+  durationSeconds,
+  remainingSeconds,
+  currentTask
+}) => {
+  const durationText = formatVoiceDuration(remainingSeconds ?? durationSeconds);
+  const taskText = sessionName === 'Work' && currentTask ? ` for ${currentTask}` : '';
+  return `${action} ${sessionName.toLowerCase()}${taskText}. ${durationText} ${remainingSeconds ? 'remaining' : 'block'}. ${getSessionGuidance(sessionName)}`;
+};
+
+const getTransitionVoiceMessage = ({
+  finishedState,
+  pointsEarned
+}) => {
+  const pointsText = pointsEarned > 0 ? ` You earned ${pointsEarned} points.` : '';
+  return `${finishedState} complete.${pointsText} The timer is stopped. Choose the next mode when you are ready.`;
 };
 
 const presetPlans = [
@@ -70,12 +129,32 @@ const Timer = () => {
   const [isRunning, setIsRunning] = useState(false);
   const [completedWorkSessions, setCompletedWorkSessions] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(initialSettings.soundEnabled);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [coachMessage, setCoachMessage] = useState(coachLines.Work[0]);
+  const [timerStyle, setTimerStyle] = useState(initialSettings.clockStyle || 'calm');
+  const [userPhoto, setUserPhoto] = useState(initialSettings.userPhoto);
+  const [focusPoints, setFocusPoints] = useState(0);
+  const [lifetimePoints, setLifetimePoints] = useState(0);
+  const [lastRewardMessage, setLastRewardMessage] = useState('Finish a full session to earn points.');
+  const [rewardHistory, setRewardHistory] = useState([]);
+  const [dailyStats, setDailyStats] = useState({});
+  const [totalFocusMinutes, setTotalFocusMinutes] = useState(0);
+  const [totalWorkSessions, setTotalWorkSessions] = useState(0);
+  const [cleanSessions, setCleanSessions] = useState(0);
+  const [claimedMissions, setClaimedMissions] = useState({});
+  const [unlockedBadges, setUnlockedBadges] = useState([]);
+  const [redeemCount, setRedeemCount] = useState(0);
+  const [customRewards, setCustomRewards] = useState([]);
+  const [achievementToast, setAchievementToast] = useState(null);
   const [goalSessions, setGoalSessions] = useState(6);
   const [currentTask, setCurrentTask] = useState('');
   const [distractionCount, setDistractionCount] = useState(0);
   const [sessionLog, setSessionLog] = useState([]);
   const audioContextRef = useRef(null);
   const lastCountdownSecondRef = useRef(null);
+  const lastVoiceSecondRef = useRef(null);
+  const completingSessionRef = useRef(false);
+  const toastTimeoutRef = useRef(null);
 
   useEffect(() => {
     const settings = getStoredSettings();
@@ -102,6 +181,24 @@ const Timer = () => {
       }
       if (typeof parsed.isRunning === 'boolean') setIsRunning(false);
       if (typeof parsed.completedWorkSessions === 'number') setCompletedWorkSessions(parsed.completedWorkSessions);
+      if (typeof parsed.voiceEnabled === 'boolean') setVoiceEnabled(parsed.voiceEnabled);
+      if (typeof parsed.coachMessage === 'string') setCoachMessage(parsed.coachMessage);
+      const preferredClockStyle = settings.clockStyle || parsed.timerStyle;
+      if (clockStyleCatalog.some((option) => option.id === preferredClockStyle)) {
+        setTimerStyle(preferredClockStyle);
+      }
+      if (typeof parsed.focusPoints === 'number') setFocusPoints(parsed.focusPoints);
+      if (typeof parsed.lifetimePoints === 'number') setLifetimePoints(parsed.lifetimePoints);
+      if (typeof parsed.lastRewardMessage === 'string') setLastRewardMessage(parsed.lastRewardMessage);
+      if (Array.isArray(parsed.rewardHistory)) setRewardHistory(parsed.rewardHistory.slice(0, 5));
+      if (parsed.dailyStats && typeof parsed.dailyStats === 'object') setDailyStats(parsed.dailyStats);
+      if (typeof parsed.totalFocusMinutes === 'number') setTotalFocusMinutes(parsed.totalFocusMinutes);
+      if (typeof parsed.totalWorkSessions === 'number') setTotalWorkSessions(parsed.totalWorkSessions);
+      if (typeof parsed.cleanSessions === 'number') setCleanSessions(parsed.cleanSessions);
+      if (parsed.claimedMissions && typeof parsed.claimedMissions === 'object') setClaimedMissions(parsed.claimedMissions);
+      if (Array.isArray(parsed.unlockedBadges)) setUnlockedBadges(parsed.unlockedBadges);
+      if (typeof parsed.redeemCount === 'number') setRedeemCount(parsed.redeemCount);
+      if (Array.isArray(parsed.customRewards)) setCustomRewards(parsed.customRewards.slice(0, 6));
       if (typeof parsed.goalSessions === 'number') setGoalSessions(parsed.goalSessions);
       if (typeof parsed.currentTask === 'string') setCurrentTask(parsed.currentTask);
       if (typeof parsed.distractionCount === 'number') setDistractionCount(parsed.distractionCount);
@@ -130,6 +227,14 @@ const Timer = () => {
         }
         return nextDurations[state];
       });
+      // Update timer style from user preferences
+      if (settings.clockStyle) {
+        setTimerStyle(settings.clockStyle);
+      }
+      // Update user photo from preferences
+      if (settings.userPhoto !== undefined) {
+        setUserPhoto(settings.userPhoto);
+      }
     });
   }, [isRunning, state]);
 
@@ -144,6 +249,21 @@ const Timer = () => {
         isRunning,
         completedWorkSessions,
         soundEnabled,
+        voiceEnabled,
+        coachMessage,
+        timerStyle,
+        focusPoints,
+        lifetimePoints,
+        lastRewardMessage,
+        rewardHistory,
+        dailyStats,
+        totalFocusMinutes,
+        totalWorkSessions,
+        cleanSessions,
+        claimedMissions,
+        unlockedBadges,
+        redeemCount,
+        customRewards,
         goalSessions,
         currentTask,
         distractionCount,
@@ -159,6 +279,21 @@ const Timer = () => {
     isRunning,
     completedWorkSessions,
     soundEnabled,
+    voiceEnabled,
+    coachMessage,
+    timerStyle,
+    focusPoints,
+    lifetimePoints,
+    lastRewardMessage,
+    rewardHistory,
+    dailyStats,
+    totalFocusMinutes,
+    totalWorkSessions,
+    cleanSessions,
+    claimedMissions,
+    unlockedBadges,
+    redeemCount,
+    customRewards,
     goalSessions,
     currentTask,
     distractionCount,
@@ -218,21 +353,106 @@ const Timer = () => {
     playTone(659.25, 0.2, 'sine', 0.04, 0.12);
   }, [playTone]);
 
-  const playNotification = (nextState) => {
+  const speak = useCallback((message, options = {}) => {
+    if (!voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+    window.speechSynthesis.cancel();
+
+    const utterance = new window.SpeechSynthesisUtterance(message);
+    utterance.rate = options.rate || 0.95;
+    utterance.pitch = options.pitch || 1;
+    utterance.volume = options.volume || 0.88;
+    window.speechSynthesis.speak(utterance);
+  }, [voiceEnabled]);
+
+  const pickCoachMessage = useCallback((nextState) => {
+    const lines = coachLines[nextState] || coachLines.Work;
+    return lines[Math.floor(Math.random() * lines.length)];
+  }, []);
+
+  const speakCoachMessage = useCallback((nextState, action = 'Starting', remainingSeconds = null) => {
+    const message = getSessionVoiceMessage({
+      action,
+      sessionName: nextState,
+      durationSeconds: durations[nextState],
+      remainingSeconds,
+      currentTask
+    });
+    setCoachMessage(message);
+    speak(message);
+  }, [currentTask, durations, speak]);
+
+  const showAchievement = useCallback((message) => {
+    setAchievementToast(message);
+
+    if (toastTimeoutRef.current) {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setAchievementToast(null);
+    }, 2800);
+  }, []);
+
+  const playNotification = useCallback((nextState) => {
     if ('Notification' in window && Notification.permission === 'granted') {
       new Notification('Focus Timer', {
         body: `Time to switch to ${nextState}.`,
         icon: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2218%22 fill=%22%230b1120%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2218%22 fill=%22none%22 stroke=%22%23fb923c%22 stroke-width=%225%22/%3E%3Cpath d=%22M32 20v13l8 6%22 stroke=%22%23fff7ed%22 stroke-width=%225%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 fill=%22none%22/%3E%3C/svg%3E'
       });
     }
-  };
+  }, []);
 
-  const saveCompletedSession = useCallback(async (sessionType) => {
+  const recordSessionStats = useCallback((sessionType) => {
+    if (sessionType !== 'Work') return;
+
+    const minutes = Math.floor(durations[sessionType] / 60);
+    const dateKey = getLocalDateKey();
+    const isCleanSession = distractionCount === 0;
+
+    setTotalFocusMinutes((prev) => prev + minutes);
+    setTotalWorkSessions((prev) => prev + 1);
+    if (isCleanSession) {
+      setCleanSessions((prev) => prev + 1);
+    }
+
+    setDailyStats((prev) => {
+      const today = prev[dateKey] || {
+        focusMinutes: 0,
+        workSessions: 0,
+        cleanSessions: 0
+      };
+
+      return {
+        ...prev,
+        [dateKey]: {
+          focusMinutes: today.focusMinutes + minutes,
+          workSessions: today.workSessions + 1,
+          cleanSessions: today.cleanSessions + (isCleanSession ? 1 : 0)
+        }
+      };
+    });
+  }, [distractionCount, durations]);
+
+  const awardSessionPoints = useCallback((sessionType) => {
+    const pointsEarned = calculateSessionPoints(sessionType, durations[sessionType], distractionCount);
+
+    setFocusPoints((prev) => prev + pointsEarned);
+    setLifetimePoints((prev) => prev + pointsEarned);
+    setLastRewardMessage(`+${pointsEarned} pts for finishing ${sessionType.toLowerCase()} on time.`);
+    showAchievement(`+${pointsEarned} pts`);
+
+    return pointsEarned;
+  }, [distractionCount, durations, showAchievement]);
+
+  const saveCompletedSession = useCallback(async (sessionType, pointsEarned = 0, wasSkipped = false) => {
     const completedSession = {
       id: Date.now(),
       type: sessionType,
       task: sessionType === 'Work' ? (currentTask || 'Untitled focus block') : sessionType,
       duration: Math.floor(durations[sessionType] / 60),
+      pointsEarned,
+      wasSkipped,
       distractionCount,
       createdAt: new Date().toISOString()
     };
@@ -256,45 +476,99 @@ const Timer = () => {
     }
   }, [currentTask, distractionCount, durations]);
 
+  const completeCurrentSession = useCallback((wasSkipped = false) => {
+    if (completingSessionRef.current) return;
+    completingSessionRef.current = true;
+
+    const finishedState = state;
+    const pointsEarned = wasSkipped ? 0 : awardSessionPoints(finishedState);
+    const suggestedState =
+      finishedState === 'Work'
+        ? (completedWorkSessions + 1) % 4 === 0
+          ? 'Long Break'
+          : 'Short Break'
+        : 'Work';
+
+    if (wasSkipped) {
+      setLastRewardMessage('Skipped sessions do not earn points.');
+      showAchievement('No points');
+    } else {
+      recordSessionStats(finishedState);
+    }
+
+    saveCompletedSession(finishedState, pointsEarned, wasSkipped);
+
+    if (finishedState === 'Work') {
+      if (!wasSkipped) {
+        const nextCompletedWorkSessions = completedWorkSessions + 1;
+        setCompletedWorkSessions(nextCompletedWorkSessions);
+      }
+      setDistractionCount(0);
+    }
+
+    setTimeRemaining(0);
+    setIsRunning(false);
+    lastCountdownSecondRef.current = null;
+    lastVoiceSecondRef.current = null;
+    playTransitionChime();
+    setCoachMessage(`${finishedState} complete. Choose the next mode when you are ready.`);
+
+    if (!wasSkipped) {
+      speak(getTransitionVoiceMessage({
+        finishedState,
+        pointsEarned
+      }));
+      playNotification(suggestedState);
+    }
+
+    window.setTimeout(() => {
+      completingSessionRef.current = false;
+    }, 250);
+  }, [
+    state,
+    completedWorkSessions,
+    awardSessionPoints,
+    recordSessionStats,
+    saveCompletedSession,
+    showAchievement,
+    playTransitionChime,
+    playNotification,
+    speak
+  ]);
+
   useEffect(() => {
     if (!isRunning) return undefined;
 
-    const transitionState = () => {
-      saveCompletedSession(state);
-      let nextState = 'Work';
-
-      if (state === 'Work') {
-        const nextCompletedWorkSessions = completedWorkSessions + 1;
-        setCompletedWorkSessions(nextCompletedWorkSessions);
-        nextState = nextCompletedWorkSessions % 4 === 0 ? 'Long Break' : 'Short Break';
-      }
-
-      setState(nextState);
-      setTimeRemaining(durations[nextState]);
-      setIsRunning(true);
-      lastCountdownSecondRef.current = null;
-      playTransitionChime();
-      playNotification(nextState);
-    };
-
     const interval = setInterval(() => {
       setTimeRemaining((prev) => {
-        if (prev <= 5 && prev > 0 && lastCountdownSecondRef.current !== prev) {
-          lastCountdownSecondRef.current = prev;
-          playCountdownTick(prev);
-        }
-
         if (prev <= 1) {
-          transitionState();
+          window.setTimeout(() => completeCurrentSession(false), 0);
           return 0;
         }
 
-        return prev - 1;
+        const nextSecond = prev - 1;
+
+        if (nextSecond <= 5 && nextSecond > 0 && lastCountdownSecondRef.current !== nextSecond) {
+          lastCountdownSecondRef.current = nextSecond;
+          playCountdownTick(nextSecond);
+        }
+
+        if (nextSecond <= 5 && nextSecond > 0 && lastVoiceSecondRef.current !== nextSecond) {
+          lastVoiceSecondRef.current = nextSecond;
+          speak(String(nextSecond), { rate: 1.18, pitch: 1.08, volume: 0.95 });
+        }
+
+        return nextSecond;
       });
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isRunning, state, completedWorkSessions, durations, playCountdownTick, playTransitionChime, saveCompletedSession]);
+  }, [
+    isRunning,
+    completeCurrentSession,
+    playCountdownTick,
+    speak
+  ]);
 
   useEffect(() => {
     if ('Notification' in window && Notification.permission === 'default') {
@@ -305,8 +579,19 @@ const Timer = () => {
   useEffect(() => {
     if (!isRunning || timeRemaining > 5) {
       lastCountdownSecondRef.current = null;
+      lastVoiceSecondRef.current = null;
     }
   }, [isRunning, timeRemaining, state]);
+
+  useEffect(() => () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    if (toastTimeoutRef.current) {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+  }, []);
 
   const handleStateSelect = (nextState) => {
     ensureAudioContext();
@@ -314,20 +599,45 @@ const Timer = () => {
     setState(nextState);
     setTimeRemaining(durations[nextState]);
     lastCountdownSecondRef.current = null;
+    lastVoiceSecondRef.current = null;
+    setCoachMessage(pickCoachMessage(nextState));
   };
 
   const handleStart = () => {
     ensureAudioContext();
+    if (timeRemaining <= 0) {
+      setTimeRemaining(durations[state]);
+      lastCountdownSecondRef.current = null;
+      lastVoiceSecondRef.current = null;
+    }
     setIsRunning(true);
+    speakCoachMessage(state, 'Starting');
   };
 
   const handlePause = () => {
     setIsRunning(false);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
   };
 
   const handleResume = () => {
     ensureAudioContext();
+    if (timeRemaining <= 0) {
+      setTimeRemaining(durations[state]);
+      lastCountdownSecondRef.current = null;
+      lastVoiceSecondRef.current = null;
+      setIsRunning(true);
+      speakCoachMessage(state, 'Starting');
+      return;
+    }
+
     setIsRunning(true);
+    if (timeRemaining === durations[state]) {
+      speakCoachMessage(state, 'Starting');
+    } else {
+      speakCoachMessage(state, 'Resuming', timeRemaining);
+    }
   };
 
   const handleReset = () => {
@@ -337,11 +647,28 @@ const Timer = () => {
     setCompletedWorkSessions(0);
     setDistractionCount(0);
     lastCountdownSecondRef.current = null;
+    lastVoiceSecondRef.current = null;
+    setCoachMessage(coachLines.Work[0]);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
   };
 
   const handleSoundToggle = () => {
     ensureAudioContext();
     setSoundEnabled((prev) => !prev);
+  };
+
+  const handleVoiceToggle = () => {
+    setVoiceEnabled((prev) => {
+      const nextValue = !prev;
+
+      if (!nextValue && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+
+      return nextValue;
+    });
   };
 
   const handlePresetChange = (presetId) => {
@@ -355,58 +682,119 @@ const Timer = () => {
     setTimeRemaining(preset.durations.Work);
     setIsRunning(false);
     lastCountdownSecondRef.current = null;
+    lastVoiceSecondRef.current = null;
+    setCoachMessage(coachLines.Work[0]);
   };
 
   const handleAddMinute = () => {
+    setSelectedPreset('custom');
+    setDurations((prev) => ({
+      ...prev,
+      [state]: prev[state] + 60
+    }));
     setTimeRemaining((prev) => prev + 60);
   };
 
   const handleSkipForward = () => {
-    setTimeRemaining(1);
-  };
-
-  const handleGoalChange = (delta) => {
-    setGoalSessions((prev) => Math.min(12, Math.max(1, prev + delta)));
+    completeCurrentSession(true);
   };
 
   const totalDuration = durations[state];
   const progress = ((totalDuration - timeRemaining) / totalDuration) * 100;
   const focusMinutes = Math.floor((completedWorkSessions * durations.Work) / 60);
-  const sessionsUntilLongBreak = completedWorkSessions % 4 === 0 ? 4 : 4 - (completedWorkSessions % 4);
   const nextSuggestedState =
     state === 'Work'
       ? (completedWorkSessions + 1) % 4 === 0
         ? 'Long Break'
         : 'Short Break'
       : 'Work';
-  const goalProgress = Math.min(100, (completedWorkSessions / goalSessions) * 100);
-  const activePreset = presetPlans.find((preset) => preset.id === selectedPreset) || presetPlans[0];
+  const activePreset = presetPlans.find((preset) => preset.id === selectedPreset) || {
+    id: 'custom',
+    name: 'Custom',
+    label: 'Edited'
+  };
+  const todayKey = getLocalDateKey();
+  const todayStats = dailyStats[todayKey] || {
+    focusMinutes: 0,
+    workSessions: 0,
+    cleanSessions: 0
+  };
+  const streakCount = calculateStreak(dailyStats);
+  const levelInfo = getLevelInfo(lifetimePoints);
+  const dailyMissions = dailyMissionCatalog.map((mission) => {
+    const value = todayStats[mission.stat] || 0;
+    const missionKey = `${todayKey}:${mission.id}`;
 
-  const sessionCards = stateSequence.map((sessionName) => ({
-    name: sessionName,
-    duration: `${Math.floor(durations[sessionName] / 60)} min`,
-    description: stateDescriptions[sessionName]
-  }));
+    return {
+      ...mission,
+      value,
+      progress: Math.min(100, (value / mission.target) * 100),
+      complete: value >= mission.target,
+      claimed: Boolean(claimedMissions[missionKey]),
+      missionKey
+    };
+  });
+
+  useEffect(() => {
+    const completedMissions = dailyMissions.filter((mission) => mission.complete && !mission.claimed);
+
+    if (completedMissions.length === 0) return;
+
+    const bonusPoints = completedMissions.reduce((sum, mission) => sum + mission.reward, 0);
+
+    setClaimedMissions((prev) => {
+      const nextClaimed = { ...prev };
+      completedMissions.forEach((mission) => {
+        nextClaimed[mission.missionKey] = true;
+      });
+      return nextClaimed;
+    });
+    setFocusPoints((prev) => prev + bonusPoints);
+    setLifetimePoints((prev) => prev + bonusPoints);
+    setLastRewardMessage(`+${bonusPoints} pts from daily goals.`);
+    showAchievement(`Daily +${bonusPoints}`);
+  }, [dailyMissions, showAchievement]);
+
+  useEffect(() => {
+    const badgeStats = {
+      cleanSessions,
+      level: levelInfo.level,
+      redeemCount,
+      streakCount,
+      totalFocusMinutes,
+      totalWorkSessions
+    };
+    const newlyUnlocked = badgeCatalog.filter(
+      (badge) => badge.test(badgeStats) && !unlockedBadges.includes(badge.id)
+    );
+
+    if (newlyUnlocked.length === 0) return;
+
+    setUnlockedBadges((prev) => [
+      ...prev,
+      ...newlyUnlocked.map((badge) => badge.id)
+    ]);
+    showAchievement(`${newlyUnlocked[0].label} badge`);
+  }, [
+    cleanSessions,
+    levelInfo.level,
+    redeemCount,
+    streakCount,
+    totalFocusMinutes,
+    totalWorkSessions,
+    unlockedBadges,
+    showAchievement
+  ]);
 
   return (
     <div className="timer-page">
+      {achievementToast && (
+        <div className="achievement-toast" role="status">
+          {achievementToast}
+        </div>
+      )}
+
       <div className="timer-shell">
-        <section className="timer-hero">
-          <div className="hero-copy">
-            <span className="timer-kicker">State Pattern Study Flow</span>
-            <h1 className="page-title">Focus Room</h1>
-          </div>
-
-          <div className="hero-summary-card">
-            <p className="study-card-label">Goal</p>
-            <strong>{goalSessions} sessions</strong>
-            <div className="goal-progress">
-              <div className="goal-progress-fill" style={{ width: `${goalProgress}%` }}></div>
-            </div>
-            <span>{completedWorkSessions} done</span>
-          </div>
-        </section>
-
         <section className="preset-strip">
           {presetPlans.map((preset) => (
             <button
@@ -423,18 +811,20 @@ const Timer = () => {
 
         <div className="timer-layout">
           <div className="timer-main-panel">
-            <div className="timer-state-picker" role="tablist" aria-label="Timer states">
-              {stateSequence.map((sessionName) => (
-                <button
-                  key={sessionName}
-                  type="button"
-                  className={`state-tab ${state === sessionName ? 'active' : ''}`}
-                  onClick={() => handleStateSelect(sessionName)}
-                >
-                  <span className="state-tab-label">{sessionName}</span>
-                  <span className="state-tab-time">{Math.floor(durations[sessionName] / 60)} min</span>
-                </button>
-              ))}
+            <div className="timer-toolbar">
+              <div className="timer-state-picker" role="tablist" aria-label="Timer states">
+                {stateSequence.map((sessionName) => (
+                  <button
+                    key={sessionName}
+                    type="button"
+                    className={`state-tab ${state === sessionName ? 'active' : ''}`}
+                    onClick={() => handleStateSelect(sessionName)}
+                  >
+                    <span className="state-tab-label">{sessionName}</span>
+                    <span className="state-tab-time">{Math.floor(durations[sessionName] / 60)}m</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <TimerDisplay
@@ -446,8 +836,12 @@ const Timer = () => {
               completedWorkSessions={completedWorkSessions}
               nextSuggestedState={nextSuggestedState}
               soundEnabled={soundEnabled}
+              voiceEnabled={voiceEnabled}
               currentTask={currentTask}
               presetName={activePreset.name}
+              coachMessage={coachMessage}
+              timerStyle={timerStyle}
+              userPhoto={userPhoto}
             />
 
             <Controls
@@ -457,7 +851,9 @@ const Timer = () => {
               onResume={handleResume}
               onReset={handleReset}
               soundEnabled={soundEnabled}
+              voiceEnabled={voiceEnabled}
               onToggleSound={handleSoundToggle}
+              onToggleVoice={handleVoiceToggle}
               onAddMinute={handleAddMinute}
               onSkipForward={handleSkipForward}
             />
@@ -485,89 +881,13 @@ const Timer = () => {
               <h2>{state}</h2>
               <div className="mode-badges">
                 <span className="mode-chip">{activePreset.name}</span>
-                <span className="mode-chip">{Math.floor(durations[state] / 60)} min block</span>
                 <span className="mode-chip">{completedWorkSessions} rounds</span>
                 <span className="mode-chip">{focusMinutes} min</span>
-                <span className="mode-chip">
-                  {sessionsUntilLongBreak} to long break
-                </span>
+                <span className="mode-chip">Lv {levelInfo.level}</span>
               </div>
             </div>
           </aside>
         </div>
-
-        <section className="bottom-grid">
-          <div className="study-card log-card">
-            <div className="section-header">
-              <div>
-                <p className="study-card-label">Recent</p>
-                <strong>Log</strong>
-              </div>
-              <span>{sessionLog.length}</span>
-            </div>
-
-            <div className="session-log">
-              {sessionLog.length === 0 ? (
-                <p className="empty-copy">No sessions yet.</p>
-              ) : (
-                sessionLog.map((entry) => (
-                  <article key={entry.id} className="session-log-item">
-                    <div>
-                      <strong>{entry.task}</strong>
-                      <p>{entry.type}</p>
-                    </div>
-                    <span>{entry.duration} min</span>
-                  </article>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div className="study-card goal-card">
-            <div className="section-header">
-              <div>
-                <p className="study-card-label">Target</p>
-                <strong>Goal</strong>
-              </div>
-              <span>{goalSessions}</span>
-            </div>
-
-            <div className="goal-controls">
-              <button type="button" className="goal-stepper" onClick={() => handleGoalChange(-1)}>
-                -
-              </button>
-              <div className="goal-value">{goalSessions}</div>
-              <button type="button" className="goal-stepper" onClick={() => handleGoalChange(1)}>
-                +
-              </button>
-            </div>
-
-            <div className="goal-progress large">
-              <div className="goal-progress-fill" style={{ width: `${goalProgress}%` }}></div>
-            </div>
-            <p className="goal-copy">
-              {completedWorkSessions >= goalSessions
-                ? 'Goal reached.'
-                : `${goalSessions - completedWorkSessions} session${
-                    goalSessions - completedWorkSessions === 1 ? '' : 's'
-                  } left.`}
-            </p>
-          </div>
-        </section>
-
-        <section className="timer-info">
-          {sessionCards.map((session) => (
-            <article
-              key={session.name}
-              className={`info-card ${state === session.name ? 'active' : ''}`}
-            >
-              <div className="info-card-topline">
-                <span>{session.name}</span>
-                <strong>{session.duration}</strong>
-              </div>
-            </article>
-          ))}
-        </section>
       </div>
     </div>
   );

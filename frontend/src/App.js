@@ -7,6 +7,8 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Timer from './pages/Timer';
 import Dashboard from './pages/Dashboard';
+import Rewards from './pages/Rewards';
+import Progress from './pages/Progress';
 import Settings from './pages/Settings';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -35,6 +37,8 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/" element={<Timer />} />
+            <Route path="/rewards" element={<Rewards />} />
+            <Route path="/progress" element={<Progress />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/settings" element={<Settings />} />
           </Routes>

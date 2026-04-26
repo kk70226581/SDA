@@ -1,6 +1,19 @@
 import { getStoredAuth, getUserStorageKey } from './authStorage';
+import { clockStyleCatalog } from './focusGame';
 
 const SETTINGS_EVENT = 'focus-timer-settings-changed';
+
+export const CLOCK_STYLES = Object.fromEntries(
+  clockStyleCatalog.map((style) => [
+    style.id,
+    {
+      name: style.label,
+      color: style.color,
+      description: style.description,
+      unlockPoints: style.unlockPoints
+    }
+  ])
+);
 
 export const getDefaultSettings = () => ({
   workDuration: 25,
@@ -8,7 +21,10 @@ export const getDefaultSettings = () => ({
   longBreakDuration: 15,
   soundEnabled: true,
   notificationsEnabled: true,
-  theme: 'light'
+  theme: 'light',
+  clockStyle: 'calm',
+  userPhoto: null,
+  clockImageFit: 'cover'
 });
 
 export const getSettingsStorageKey = () => getUserStorageKey('focus-timer-settings');

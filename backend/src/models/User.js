@@ -54,6 +54,20 @@ const userSchema = new mongoose.Schema({
       type: String,
       enum: ['light', 'dark'],
       default: 'light'
+    },
+    clockStyle: {
+      type: String,
+      enum: ['calm', 'clean', 'glow', 'sunrise', 'ocean', 'forest', 'solar', 'berry'],
+      default: 'calm'
+    },
+    userPhoto: {
+      type: String,
+      default: null
+    },
+    clockImageFit: {
+      type: String,
+      enum: ['cover'],
+      default: 'cover'
     }
   },
   statistics: {
