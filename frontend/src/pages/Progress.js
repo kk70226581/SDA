@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getStoredAuth } from '../utils/authStorage';
+import { sessionService } from '../services/sessionService';
 import { userStateService } from '../services/userStateService';
 import {
   badgeCatalog,
@@ -27,7 +28,7 @@ const getSessionDateKey = (session) => {
 };
 
 const isCompletedWorkSession = (session) =>
-  !session.wasSkipped && (session.type || session.sessionType) === 'Work';
+  session.completed !== false && !session.wasSkipped && (session.type || session.sessionType) === 'Work';
 
 const getSessionDurationMinutes = (session) =>
   Math.max(0, Number(session.duration || session.durationMinutes || 0));
@@ -85,6 +86,46 @@ const areDailyStatsEqual = (left = {}, right = {}) => {
   ));
 };
 
+const normalizeSessionsResponse = (response) => {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.data?.data)) return response.data.data;
+  return [];
+};
+
+const getLegacyProgressStats = (state = {}) => {
+  const completedSessions = Math.max(
+    state.completedWorkSessions || 0,
+    state.totalWorkSessions || 0
+  );
+  const workDurationMinutes = Math.max(1, Math.floor((state.durations?.Work || 1500) / 60));
+  const focusMinutes = Math.max(
+    state.totalFocusMinutes || 0,
+    completedSessions * workDurationMinutes
+  );
+
+  return {
+    focusMinutes,
+    workSessions: completedSessions,
+    cleanSessions: state.cleanSessions || 0
+  };
+};
+
+const addLegacyStatsToToday = (stats = {}, state = {}, todayKey = getLocalDateKey()) => {
+  const today = stats[todayKey] || {};
+  const hasDatedTodayProgress = (today.focusMinutes || 0) > 0 || (today.workSessions || 0) > 0;
+  const legacyStats = getLegacyProgressStats(state);
+
+  if (hasDatedTodayProgress || legacyStats.workSessions === 0) {
+    return stats;
+  }
+
+  return {
+    ...stats,
+    [todayKey]: legacyStats
+  };
+};
+
 const Progress = () => {
   const [timerState, setTimerState] = useState(getStoredTimerState);
   const [storedSessions, setStoredSessions] = useState(getStoredSessionHistory);
@@ -107,6 +148,22 @@ const Progress = () => {
       });
   }, []);
 
+  useEffect(() => {
+    const authUser = getStoredAuth();
+    if (!authUser?.userId) return;
+
+    sessionService.getUserSessions(authUser.userId, { limit: 200 })
+      .then((response) => {
+        const savedSessions = normalizeSessionsResponse(response);
+        if (savedSessions.length > 0) {
+          setStoredSessions(savedSessions);
+        }
+      })
+      .catch((error) => {
+        console.error('Unable to read progress sessions from backend', error);
+      });
+  }, []);
+
   useEffect(() => subscribeToTimerState(setTimerState), []);
 
   useEffect(() => subscribeToSessionHistory(setStoredSessions), []);
@@ -115,11 +172,15 @@ const Progress = () => {
     return storedSessions.length ? storedSessions : timerState.sessionLog || [];
   }, [storedSessions, timerState.sessionLog]);
 
-  const dailyStats = useMemo(
-    () => mergeDailyStats(timerState.dailyStats || {}, buildDailyStatsFromSessions(sessionLog)),
-    [sessionLog, timerState.dailyStats]
-  );
   const todayKey = getLocalDateKey();
+  const dailyStats = useMemo(
+    () => addLegacyStatsToToday(
+      mergeDailyStats(timerState.dailyStats || {}, buildDailyStatsFromSessions(sessionLog)),
+      timerState,
+      todayKey
+    ),
+    [sessionLog, timerState, todayKey]
+  );
   const todayStats = dailyStats[todayKey] || {
     focusMinutes: 0,
     workSessions: 0,
@@ -140,8 +201,17 @@ const Progress = () => {
       ).length
     };
   }, [sessionLog]);
-  const totalFocusMinutes = Math.max(timerState.totalFocusMinutes || 0, sessionTotals.totalFocusMinutes);
-  const totalWorkSessions = Math.max(timerState.totalWorkSessions || 0, sessionTotals.totalWorkSessions);
+  const legacyStats = getLegacyProgressStats(timerState);
+  const totalFocusMinutes = Math.max(
+    timerState.totalFocusMinutes || 0,
+    sessionTotals.totalFocusMinutes,
+    legacyStats.focusMinutes
+  );
+  const totalWorkSessions = Math.max(
+    timerState.totalWorkSessions || 0,
+    sessionTotals.totalWorkSessions,
+    legacyStats.workSessions
+  );
   const cleanSessions = Math.max(timerState.cleanSessions || 0, sessionTotals.cleanSessions);
   const claimedMissions = timerState.claimedMissions || {};
   const dailyMissions = dailyMissionCatalog.map((mission) => {

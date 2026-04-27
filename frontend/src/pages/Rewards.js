@@ -6,7 +6,8 @@ import {
   getDurableTimerState,
   getStoredTimerState,
   mergeDurableTimerState,
-  saveStoredTimerState
+  saveStoredTimerState,
+  subscribeToTimerState
 } from '../utils/timerStateStorage';
 import './Rewards.css';
 
@@ -16,6 +17,17 @@ const getRewardInitials = (name) => name
   .join('')
   .slice(0, 2)
   .toUpperCase();
+
+const rewardIconMap = {
+  'water-bottle': '💧',
+  'protein-shake': '🥤',
+  'healthy-snack': '🍎',
+  'walk-reset': '↗',
+  smoothie: '🍓',
+  'fitness-bottle': '🏆'
+};
+
+const getRewardIcon = (reward) => rewardIconMap[reward.id] || getRewardInitials(reward.name);
 
 const formatRewardDate = (value) => {
   if (!value) return 'Today';
@@ -44,16 +56,20 @@ const Rewards = () => {
       });
   }, []);
 
+  useEffect(() => subscribeToTimerState(setTimerState), []);
+
   const focusPoints = timerState.focusPoints || 0;
   const lifetimePoints = timerState.lifetimePoints || 0;
   const customRewards = timerState.customRewards || [];
   const rewardHistory = timerState.rewardHistory || [];
   const levelInfo = getLevelInfo(lifetimePoints);
   const allRewards = [...rewardCatalog, ...customRewards];
-  const readyRewards = allRewards.filter((reward) => focusPoints >= reward.cost);
-  const lockedRewards = allRewards.filter((reward) => focusPoints < reward.cost);
+  const sortedRewards = [...allRewards].sort((left, right) => left.cost - right.cost);
+  const readyRewards = sortedRewards.filter((reward) => focusPoints >= reward.cost);
+  const lockedRewards = sortedRewards.filter((reward) => focusPoints < reward.cost);
   const nextReward = lockedRewards[0];
   const redeemedPoints = rewardHistory.reduce((sum, reward) => sum + (reward.cost || 0), 0);
+  const nextRewardProgress = nextReward ? Math.min(100, (focusPoints / nextReward.cost) * 100) : 100;
 
   const updateTimerState = (updater) => {
     setTimerState((prev) => {
@@ -98,6 +114,7 @@ const Rewards = () => {
 
   const renderRewardCard = (reward, featured = false) => {
     const ready = focusPoints >= reward.cost;
+    const progress = Math.min(100, (focusPoints / reward.cost) * 100);
 
     return (
       <button
@@ -107,10 +124,19 @@ const Rewards = () => {
         disabled={!ready}
         onClick={() => handleRedeemReward(reward)}
       >
-        <i>{getRewardInitials(reward.name)}</i>
-        <span>
-          <strong>{reward.name}</strong>
+        <span className="reward-mark" aria-hidden="true">{getRewardIcon(reward)}</span>
+        <span className="reward-copy">
+          <span className="reward-title-row">
+            <strong>{reward.name}</strong>
+            <em>
+              <span aria-hidden="true">{ready ? '✓' : '🔒'}</span>
+              {ready ? 'Ready' : 'Locked'}
+            </em>
+          </span>
           <small>{reward.description}</small>
+          <span className="reward-progress">
+            <i style={{ width: `${progress}%` }}></i>
+          </span>
         </span>
         <b>{ready ? `${reward.cost} pts` : `${reward.cost - focusPoints} left`}</b>
       </button>
@@ -121,33 +147,47 @@ const Rewards = () => {
     <div className="game-page">
       <section className="game-hero">
         <div>
-          <span className="game-kicker">Reward board</span>
+          <span className="game-kicker"><span aria-hidden="true">✦</span> Reward board</span>
           <h1>Rewards</h1>
-          <p>Turn finished focus blocks into simple treats that keep the routine feeling good.</p>
+          <p>Trade focused work for small rewards, track what is ready, and keep the routine worth coming back to.</p>
         </div>
 
         <div className="points-card">
-          <span>Balance</span>
+          <div className="points-head">
+            <span className="points-icon" aria-hidden="true">★</span>
+            <span>Balance</span>
+          </div>
           <strong>{focusPoints}</strong>
           <div className="mini-progress">
             <i style={{ width: `${levelInfo.progress}%` }}></i>
           </div>
           <small>Lv {levelInfo.level} / {lifetimePoints} earned</small>
+          {nextReward && (
+            <p>{nextReward.cost - focusPoints} pts to {nextReward.name}</p>
+          )}
         </div>
       </section>
 
       <section className="reward-stats">
         <article>
+          <i aria-hidden="true">✓</i>
           <span>Ready</span>
           <strong>{readyRewards.length}</strong>
         </article>
         <article>
+          <i aria-hidden="true">↺</i>
           <span>Redeemed</span>
           <strong>{rewardHistory.length}</strong>
         </article>
         <article>
+          <i aria-hidden="true">−</i>
           <span>Spent</span>
           <strong>{redeemedPoints}</strong>
+        </article>
+        <article>
+          <i aria-hidden="true">◆</i>
+          <span>Next Goal</span>
+          <strong>{nextReward ? `${nextReward.cost - focusPoints}` : '0'}</strong>
         </article>
       </section>
 
@@ -155,32 +195,32 @@ const Rewards = () => {
         <div className="shop-main">
           <div className="shop-topline">
             <div>
-              <span className="game-kicker">Pick a reward</span>
+              <span className="game-kicker"><span aria-hidden="true">◆</span> Pick a reward</span>
               <p className="shop-message">{message}</p>
             </div>
             <span>{readyRewards.length}/{allRewards.length} ready</span>
           </div>
 
-          {readyRewards.length > 0 && (
-            <div className="featured-rewards">
-              {readyRewards.slice(0, 2).map((reward) => renderRewardCard(reward, true))}
-            </div>
-          )}
+          <div className="featured-rewards">
+            {(readyRewards.length > 0 ? readyRewards.slice(0, 2) : sortedRewards.slice(0, 2))
+              .map((reward) => renderRewardCard(reward, true))}
+          </div>
 
           <div className="reward-grid">
-            {allRewards.map((reward) => renderRewardCard(reward))}
+            {sortedRewards.map((reward) => renderRewardCard(reward))}
           </div>
         </div>
 
         <aside className="shop-side">
           <div className="next-reward-card">
-            <span className="game-kicker">Next</span>
+            <span className="game-kicker"><span aria-hidden="true">↗</span> Next</span>
             {nextReward ? (
               <>
+                <span className="side-reward-icon" aria-hidden="true">{getRewardIcon(nextReward)}</span>
                 <strong>{nextReward.name}</strong>
                 <p>{nextReward.cost - focusPoints} more points</p>
                 <div className="mini-progress">
-                  <i style={{ width: `${Math.min(100, (focusPoints / nextReward.cost) * 100)}%` }}></i>
+                  <i style={{ width: `${nextRewardProgress}%` }}></i>
                 </div>
               </>
             ) : (
@@ -192,12 +232,13 @@ const Rewards = () => {
           </div>
 
           <div className="redeem-card">
-            <span className="game-kicker">History</span>
+            <span className="game-kicker"><span aria-hidden="true">↺</span> History</span>
             {rewardHistory.length === 0 ? (
               <p>No rewards yet.</p>
             ) : (
               rewardHistory.slice(0, 5).map((reward) => (
                 <div key={reward.id} className="redeem-row">
+                  <i aria-hidden="true">✓</i>
                   <span>
                     <strong>{reward.name}</strong>
                     <small>{formatRewardDate(reward.createdAt)}</small>
