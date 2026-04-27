@@ -1,6 +1,7 @@
 import { getStoredAuth, getUserStorageKey } from './authStorage';
 
 export const TIMER_STATE_STORAGE_NAME = 'focus-timer-dashboard-state';
+const TIMER_STATE_EVENT = 'focus-timer-dashboard-state-changed';
 
 export const DURABLE_TIMER_STATE_KEYS = [
   'completedWorkSessions',
@@ -32,6 +33,7 @@ export const getStoredTimerState = () => {
 
 export const saveStoredTimerState = (state) => {
   window.localStorage.setItem(getTimerStateStorageKey(), JSON.stringify(state));
+  window.dispatchEvent(new CustomEvent(TIMER_STATE_EVENT, { detail: state }));
 };
 
 export const getDurableTimerState = (state = {}) =>
@@ -48,3 +50,27 @@ export const mergeDurableTimerState = (localState = {}, remoteState = {}) => ({
 });
 
 export const hasAuthenticatedUser = () => Boolean(getStoredAuth()?.userId);
+
+export const subscribeToTimerState = (callback) => {
+  const currentKey = getTimerStateStorageKey();
+
+  const handleTimerStateChange = (event) => callback(event.detail ?? getStoredTimerState());
+  const handleStorage = (event) => {
+    if (event.key !== currentKey) return;
+
+    try {
+      callback(event.newValue ? JSON.parse(event.newValue) : {});
+    } catch (error) {
+      console.error('Unable to read changed timer state', error);
+      callback({});
+    }
+  };
+
+  window.addEventListener(TIMER_STATE_EVENT, handleTimerStateChange);
+  window.addEventListener('storage', handleStorage);
+
+  return () => {
+    window.removeEventListener(TIMER_STATE_EVENT, handleTimerStateChange);
+    window.removeEventListener('storage', handleStorage);
+  };
+};

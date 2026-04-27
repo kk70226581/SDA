@@ -9,16 +9,85 @@ import {
   getLocalDateKey,
   getWeekAnalytics
 } from '../utils/focusGame';
-import { getStoredSessionHistory } from '../utils/sessionHistoryStorage';
+import { getStoredSessionHistory, subscribeToSessionHistory } from '../utils/sessionHistoryStorage';
 import {
   getStoredTimerState,
+  getDurableTimerState,
   mergeDurableTimerState,
-  saveStoredTimerState
+  saveStoredTimerState,
+  subscribeToTimerState
 } from '../utils/timerStateStorage';
 import './Progress.css';
 
+const getSessionDateKey = (session) => {
+  const rawDate = session.createdAt || session.date;
+  const date = rawDate ? new Date(rawDate) : new Date();
+
+  return Number.isNaN(date.getTime()) ? getLocalDateKey() : getLocalDateKey(date);
+};
+
+const isCompletedWorkSession = (session) =>
+  !session.wasSkipped && (session.type || session.sessionType) === 'Work';
+
+const getSessionDurationMinutes = (session) =>
+  Math.max(0, Number(session.duration || session.durationMinutes || 0));
+
+const buildDailyStatsFromSessions = (sessions = []) =>
+  sessions.reduce((stats, session) => {
+    if (!isCompletedWorkSession(session)) return stats;
+
+    const dateKey = getSessionDateKey(session);
+    const current = stats[dateKey] || {
+      focusMinutes: 0,
+      workSessions: 0,
+      cleanSessions: 0
+    };
+
+    stats[dateKey] = {
+      focusMinutes: current.focusMinutes + getSessionDurationMinutes(session),
+      workSessions: current.workSessions + 1,
+      cleanSessions: current.cleanSessions + (Number(session.distractionCount || session.distractions || 0) === 0 ? 1 : 0)
+    };
+
+    return stats;
+  }, {});
+
+const mergeDailyStats = (storedStats = {}, sessionStats = {}) => {
+  const dateKeys = new Set([
+    ...Object.keys(storedStats),
+    ...Object.keys(sessionStats)
+  ]);
+
+  return Array.from(dateKeys).reduce((stats, dateKey) => {
+    const stored = storedStats[dateKey] || {};
+    const derived = sessionStats[dateKey] || {};
+
+    stats[dateKey] = {
+      focusMinutes: Math.max(stored.focusMinutes || 0, derived.focusMinutes || 0),
+      workSessions: Math.max(stored.workSessions || 0, derived.workSessions || 0),
+      cleanSessions: Math.max(stored.cleanSessions || 0, derived.cleanSessions || 0)
+    };
+
+    return stats;
+  }, {});
+};
+
+const areDailyStatsEqual = (left = {}, right = {}) => {
+  const dateKeys = new Set([
+    ...Object.keys(left),
+    ...Object.keys(right)
+  ]);
+
+  return Array.from(dateKeys).every((dateKey) => (
+    (left[dateKey]?.focusMinutes || 0) === (right[dateKey]?.focusMinutes || 0) &&
+    (left[dateKey]?.workSessions || 0) === (right[dateKey]?.workSessions || 0) &&
+    (left[dateKey]?.cleanSessions || 0) === (right[dateKey]?.cleanSessions || 0)
+  ));
+};
+
 const Progress = () => {
   const [timerState, setTimerState] = useState(getStoredTimerState);
+  const [storedSessions, setStoredSessions] = useState(getStoredSessionHistory);
 
   useEffect(() => {
     const authUser = getStoredAuth();
@@ -37,12 +106,19 @@ const Progress = () => {
         console.error('Unable to read progress state from backend', error);
       });
   }, []);
-  const sessionLog = useMemo(() => {
-    const savedHistory = getStoredSessionHistory();
-    return savedHistory.length ? savedHistory : timerState.sessionLog || [];
-  }, [timerState.sessionLog]);
 
-  const dailyStats = timerState.dailyStats || {};
+  useEffect(() => subscribeToTimerState(setTimerState), []);
+
+  useEffect(() => subscribeToSessionHistory(setStoredSessions), []);
+
+  const sessionLog = useMemo(() => {
+    return storedSessions.length ? storedSessions : timerState.sessionLog || [];
+  }, [storedSessions, timerState.sessionLog]);
+
+  const dailyStats = useMemo(
+    () => mergeDailyStats(timerState.dailyStats || {}, buildDailyStatsFromSessions(sessionLog)),
+    [sessionLog, timerState.dailyStats]
+  );
   const todayKey = getLocalDateKey();
   const todayStats = dailyStats[todayKey] || {
     focusMinutes: 0,
@@ -53,6 +129,20 @@ const Progress = () => {
   const levelInfo = getLevelInfo(timerState.lifetimePoints || 0);
   const weekAnalytics = getWeekAnalytics(dailyStats);
   const maxWeekMinutes = Math.max(1, ...weekAnalytics.map((day) => day.minutes));
+  const sessionTotals = useMemo(() => {
+    const workSessions = sessionLog.filter(isCompletedWorkSession);
+
+    return {
+      totalFocusMinutes: workSessions.reduce((sum, session) => sum + getSessionDurationMinutes(session), 0),
+      totalWorkSessions: workSessions.length,
+      cleanSessions: workSessions.filter(
+        (session) => Number(session.distractionCount || session.distractions || 0) === 0
+      ).length
+    };
+  }, [sessionLog]);
+  const totalFocusMinutes = Math.max(timerState.totalFocusMinutes || 0, sessionTotals.totalFocusMinutes);
+  const totalWorkSessions = Math.max(timerState.totalWorkSessions || 0, sessionTotals.totalWorkSessions);
+  const cleanSessions = Math.max(timerState.cleanSessions || 0, sessionTotals.cleanSessions);
   const claimedMissions = timerState.claimedMissions || {};
   const dailyMissions = dailyMissionCatalog.map((mission) => {
     const value = todayStats[mission.stat] || 0;
@@ -65,14 +155,42 @@ const Progress = () => {
     };
   });
   const badgeStats = {
-    cleanSessions: timerState.cleanSessions || 0,
+    cleanSessions,
     level: levelInfo.level,
     redeemCount: timerState.redeemCount || 0,
     streakCount,
-    totalFocusMinutes: timerState.totalFocusMinutes || 0,
-    totalWorkSessions: timerState.totalWorkSessions || 0
+    totalFocusMinutes,
+    totalWorkSessions
   };
   const unlockedBadges = timerState.unlockedBadges || [];
+
+  useEffect(() => {
+    const hasRepairedStats =
+      !areDailyStatsEqual(timerState.dailyStats || {}, dailyStats) ||
+      (timerState.totalFocusMinutes || 0) !== totalFocusMinutes ||
+      (timerState.totalWorkSessions || 0) !== totalWorkSessions ||
+      (timerState.cleanSessions || 0) !== cleanSessions;
+
+    if (!hasRepairedStats) return;
+
+    const nextState = {
+      ...timerState,
+      dailyStats,
+      totalFocusMinutes,
+      totalWorkSessions,
+      cleanSessions
+    };
+    const authUser = getStoredAuth();
+
+    saveStoredTimerState(nextState);
+
+    if (authUser?.userId) {
+      userStateService.updateUserState(authUser.userId, getDurableTimerState(nextState))
+        .catch((error) => {
+          console.error('Unable to sync repaired progress state to backend', error);
+        });
+    }
+  }, [cleanSessions, dailyStats, timerState, totalFocusMinutes, totalWorkSessions]);
 
   return (
     <div className="progress-page">
@@ -85,22 +203,30 @@ const Progress = () => {
         <div className="progress-score-card">
           <span>Today</span>
           <strong>{todayStats.focusMinutes}m</strong>
-          <small>{streakCount} streak · Lv {levelInfo.level}</small>
+          <small>{todayStats.workSessions} sessions - {streakCount} streak - Lv {levelInfo.level}</small>
         </div>
       </section>
 
       <section className="stat-strip">
         <article>
-          <span>Focus</span>
-          <strong>{timerState.totalFocusMinutes || 0}m</strong>
+          <span>Today Focus</span>
+          <strong>{todayStats.focusMinutes}m</strong>
         </article>
         <article>
-          <span>Sessions</span>
-          <strong>{timerState.totalWorkSessions || 0}</strong>
+          <span>Today Sessions</span>
+          <strong>{todayStats.workSessions}</strong>
+        </article>
+        <article>
+          <span>Total Focus</span>
+          <strong>{totalFocusMinutes}m</strong>
+        </article>
+        <article>
+          <span>Total Sessions</span>
+          <strong>{totalWorkSessions}</strong>
         </article>
         <article>
           <span>Clean</span>
-          <strong>{timerState.cleanSessions || 0}</strong>
+          <strong>{cleanSessions}</strong>
         </article>
         <article>
           <span>Points</span>
