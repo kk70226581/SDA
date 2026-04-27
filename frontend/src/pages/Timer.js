@@ -5,8 +5,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import TimerDisplay from '../components/TimerDisplay';
 import Controls from '../components/Controls';
-import { getUserStorageKey } from '../utils/authStorage';
 import { sessionService } from '../services/sessionService';
+import { userStateService } from '../services/userStateService';
 import {
   badgeCatalog,
   calculateSessionPoints,
@@ -20,6 +20,13 @@ import {
   getStoredSettings,
   subscribeToSettingsChanges
 } from '../utils/userSettingsStorage';
+import {
+  getDurableTimerState,
+  getStoredTimerState,
+  getTimerStateStorageKey,
+  mergeDurableTimerState,
+  saveStoredTimerState
+} from '../utils/timerStateStorage';
 import {
   appendStoredSession,
   getCurrentAuthUser,
@@ -45,6 +52,53 @@ const coachLines = {
     'Rest deeply.',
     'You earned a real pause.'
   ]
+};
+
+const motivationalQuotes = [
+  {
+    text: 'Small steps become strong streaks.',
+    tone: 'Momentum'
+  },
+  {
+    text: 'Focus on this minute. The rest will follow.',
+    tone: 'Presence'
+  },
+  {
+    text: 'You do not need perfect energy to begin.',
+    tone: 'Start'
+  },
+  {
+    text: 'Protect your attention like it matters.',
+    tone: 'Focus'
+  },
+  {
+    text: 'One honest session can change the day.',
+    tone: 'Progress'
+  },
+  {
+    text: 'Stay gentle. Stay consistent.',
+    tone: 'Steady'
+  },
+  {
+    text: 'The work gets lighter when you keep showing up.',
+    tone: 'Discipline'
+  },
+  {
+    text: 'Begin again, without drama.',
+    tone: 'Reset'
+  }
+];
+
+const getRandomQuoteIndex = (excludeIndex = -1) => {
+  if (motivationalQuotes.length <= 1) return 0;
+
+  let nextIndex = Math.floor(Math.random() * motivationalQuotes.length);
+
+  while (nextIndex === excludeIndex) {
+    nextIndex = Math.floor(Math.random() * motivationalQuotes.length);
+  }
+
+  return nextIndex;
 };
 
 const formatVoiceDuration = (seconds) => {
@@ -118,7 +172,7 @@ const matchesPreset = (durations, preset) =>
   durations['Long Break'] === preset.durations['Long Break'];
 
 const Timer = () => {
-  const storageKey = getUserStorageKey('focus-timer-dashboard-state');
+  const storageKey = getTimerStateStorageKey();
   const initialSettings = getStoredSettings();
   const settingsDurations = buildDurationsFromSettings(initialSettings);
   const initialPreset = presetPlans.find((preset) => matchesPreset(settingsDurations, preset))?.id || 'custom';
@@ -146,6 +200,7 @@ const Timer = () => {
   const [redeemCount, setRedeemCount] = useState(0);
   const [customRewards, setCustomRewards] = useState([]);
   const [achievementToast, setAchievementToast] = useState(null);
+  const [motivationalQuoteIndex, setMotivationalQuoteIndex] = useState(() => getRandomQuoteIndex());
   const [goalSessions, setGoalSessions] = useState(6);
   const [currentTask, setCurrentTask] = useState('');
   const [distractionCount, setDistractionCount] = useState(0);
@@ -155,6 +210,8 @@ const Timer = () => {
   const lastVoiceSecondRef = useRef(null);
   const completingSessionRef = useRef(false);
   const toastTimeoutRef = useRef(null);
+  const backendSyncTimeoutRef = useRef(null);
+  const backendReadyRef = useRef(false);
 
   useEffect(() => {
     const settings = getStoredSettings();
@@ -163,15 +220,15 @@ const Timer = () => {
     setDurations(nextDurations);
     setSoundEnabled(settings.soundEnabled);
 
-    const storedState = window.localStorage.getItem(storageKey);
+    const storedState = getStoredTimerState();
 
-    if (!storedState) {
+    if (Object.keys(storedState).length === 0) {
       setTimeRemaining(nextDurations.Work);
       return;
     }
 
     try {
-      const parsed = JSON.parse(storedState);
+      const parsed = storedState;
 
       const matchedPreset = presetPlans.find((preset) => matchesPreset(nextDurations, preset))?.id || 'custom';
       setSelectedPreset(matchedPreset);
@@ -214,6 +271,50 @@ const Timer = () => {
   }, [storageKey]);
 
   useEffect(() => {
+    const authUser = getCurrentAuthUser();
+
+    if (!authUser?.userId) {
+      backendReadyRef.current = true;
+      return undefined;
+    }
+
+    let active = true;
+
+    userStateService.getUserState(authUser.userId)
+      .then((response) => {
+        if (!active || !response?.data) return;
+
+        const mergedState = mergeDurableTimerState(getStoredTimerState(), response.data);
+        saveStoredTimerState(mergedState);
+
+        if (typeof response.data.completedWorkSessions === 'number') setCompletedWorkSessions(response.data.completedWorkSessions);
+        if (typeof response.data.focusPoints === 'number') setFocusPoints(response.data.focusPoints);
+        if (typeof response.data.lifetimePoints === 'number') setLifetimePoints(response.data.lifetimePoints);
+        if (typeof response.data.lastRewardMessage === 'string') setLastRewardMessage(response.data.lastRewardMessage);
+        if (Array.isArray(response.data.rewardHistory)) setRewardHistory(response.data.rewardHistory.slice(0, 8));
+        if (response.data.dailyStats && typeof response.data.dailyStats === 'object') setDailyStats(response.data.dailyStats);
+        if (typeof response.data.totalFocusMinutes === 'number') setTotalFocusMinutes(response.data.totalFocusMinutes);
+        if (typeof response.data.totalWorkSessions === 'number') setTotalWorkSessions(response.data.totalWorkSessions);
+        if (typeof response.data.cleanSessions === 'number') setCleanSessions(response.data.cleanSessions);
+        if (response.data.claimedMissions && typeof response.data.claimedMissions === 'object') setClaimedMissions(response.data.claimedMissions);
+        if (Array.isArray(response.data.unlockedBadges)) setUnlockedBadges(response.data.unlockedBadges);
+        if (typeof response.data.redeemCount === 'number') setRedeemCount(response.data.redeemCount);
+        if (Array.isArray(response.data.customRewards)) setCustomRewards(response.data.customRewards.slice(0, 6));
+        if (typeof response.data.goalSessions === 'number') setGoalSessions(response.data.goalSessions);
+      })
+      .catch((error) => {
+        console.error('Unable to sync timer state from backend', error);
+      })
+      .finally(() => {
+        backendReadyRef.current = true;
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     return subscribeToSettingsChanges((settings) => {
       const nextDurations = buildDurationsFromSettings(settings);
       const matchedPreset = presetPlans.find((preset) => matchesPreset(nextDurations, preset))?.id || 'custom';
@@ -239,37 +340,34 @@ const Timer = () => {
   }, [isRunning, state]);
 
   useEffect(() => {
-    window.localStorage.setItem(
-      storageKey,
-      JSON.stringify({
-        durations,
-        selectedPreset,
-        state,
-        timeRemaining,
-        isRunning,
-        completedWorkSessions,
-        soundEnabled,
-        voiceEnabled,
-        coachMessage,
-        timerStyle,
-        focusPoints,
-        lifetimePoints,
-        lastRewardMessage,
-        rewardHistory,
-        dailyStats,
-        totalFocusMinutes,
-        totalWorkSessions,
-        cleanSessions,
-        claimedMissions,
-        unlockedBadges,
-        redeemCount,
-        customRewards,
-        goalSessions,
-        currentTask,
-        distractionCount,
-        sessionLog
-      })
-    );
+    saveStoredTimerState({
+      durations,
+      selectedPreset,
+      state,
+      timeRemaining,
+      isRunning,
+      completedWorkSessions,
+      soundEnabled,
+      voiceEnabled,
+      coachMessage,
+      timerStyle,
+      focusPoints,
+      lifetimePoints,
+      lastRewardMessage,
+      rewardHistory,
+      dailyStats,
+      totalFocusMinutes,
+      totalWorkSessions,
+      cleanSessions,
+      claimedMissions,
+      unlockedBadges,
+      redeemCount,
+      customRewards,
+      goalSessions,
+      currentTask,
+      distractionCount,
+      sessionLog
+    });
   }, [
     storageKey,
     durations,
@@ -298,6 +396,58 @@ const Timer = () => {
     currentTask,
     distractionCount,
     sessionLog
+  ]);
+
+  useEffect(() => {
+    const authUser = getCurrentAuthUser();
+
+    if (!authUser?.userId || !backendReadyRef.current) return undefined;
+
+    if (backendSyncTimeoutRef.current) {
+      window.clearTimeout(backendSyncTimeoutRef.current);
+    }
+
+    backendSyncTimeoutRef.current = window.setTimeout(() => {
+      userStateService.updateUserState(authUser.userId, getDurableTimerState({
+        completedWorkSessions,
+        focusPoints,
+        lifetimePoints,
+        lastRewardMessage,
+        rewardHistory,
+        dailyStats,
+        totalFocusMinutes,
+        totalWorkSessions,
+        cleanSessions,
+        claimedMissions,
+        unlockedBadges,
+        redeemCount,
+        customRewards,
+        goalSessions
+      })).catch((error) => {
+        console.error('Unable to sync timer state to backend', error);
+      });
+    }, 800);
+
+    return () => {
+      if (backendSyncTimeoutRef.current) {
+        window.clearTimeout(backendSyncTimeoutRef.current);
+      }
+    };
+  }, [
+    completedWorkSessions,
+    focusPoints,
+    lifetimePoints,
+    lastRewardMessage,
+    rewardHistory,
+    dailyStats,
+    totalFocusMinutes,
+    totalWorkSessions,
+    cleanSessions,
+    claimedMissions,
+    unlockedBadges,
+    redeemCount,
+    customRewards,
+    goalSessions
   ]);
 
   const ensureAudioContext = () => {
@@ -381,6 +531,10 @@ const Timer = () => {
     setCoachMessage(message);
     speak(message);
   }, [currentTask, durations, speak]);
+
+  const rotateMotivationalQuote = useCallback(() => {
+    setMotivationalQuoteIndex((prev) => getRandomQuoteIndex(prev));
+  }, []);
 
   const showAchievement = useCallback((message) => {
     setAchievementToast(message);
@@ -469,7 +623,10 @@ const Timer = () => {
         sessionType,
         durationMinutes: completedSession.duration,
         subject: completedSession.task,
-        focusLevel: sessionType === 'Work' ? 5 : 1
+        focusLevel: sessionType === 'Work' ? 5 : 1,
+        distractions: distractionCount,
+        pointsEarned,
+        wasSkipped
       });
     } catch (error) {
       console.error('Unable to sync session to backend', error);
@@ -577,6 +734,14 @@ const Timer = () => {
   }, []);
 
   useEffect(() => {
+    const quoteInterval = window.setInterval(() => {
+      rotateMotivationalQuote();
+    }, 12000);
+
+    return () => window.clearInterval(quoteInterval);
+  }, [rotateMotivationalQuote]);
+
+  useEffect(() => {
     if (!isRunning || timeRemaining > 5) {
       lastCountdownSecondRef.current = null;
       lastVoiceSecondRef.current = null;
@@ -591,6 +756,10 @@ const Timer = () => {
     if (toastTimeoutRef.current) {
       window.clearTimeout(toastTimeoutRef.current);
     }
+
+    if (backendSyncTimeoutRef.current) {
+      window.clearTimeout(backendSyncTimeoutRef.current);
+    }
   }, []);
 
   const handleStateSelect = (nextState) => {
@@ -601,6 +770,7 @@ const Timer = () => {
     lastCountdownSecondRef.current = null;
     lastVoiceSecondRef.current = null;
     setCoachMessage(pickCoachMessage(nextState));
+    rotateMotivationalQuote();
   };
 
   const handleStart = () => {
@@ -612,6 +782,7 @@ const Timer = () => {
     }
     setIsRunning(true);
     speakCoachMessage(state, 'Starting');
+    rotateMotivationalQuote();
   };
 
   const handlePause = () => {
@@ -633,6 +804,7 @@ const Timer = () => {
     }
 
     setIsRunning(true);
+    rotateMotivationalQuote();
     if (timeRemaining === durations[state]) {
       speakCoachMessage(state, 'Starting');
     } else {
@@ -671,21 +843,6 @@ const Timer = () => {
     });
   };
 
-  const handlePresetChange = (presetId) => {
-    const preset = presetPlans.find((item) => item.id === presetId);
-
-    if (!preset) return;
-
-    setSelectedPreset(presetId);
-    setDurations(preset.durations);
-    setState('Work');
-    setTimeRemaining(preset.durations.Work);
-    setIsRunning(false);
-    lastCountdownSecondRef.current = null;
-    lastVoiceSecondRef.current = null;
-    setCoachMessage(coachLines.Work[0]);
-  };
-
   const handleAddMinute = () => {
     setSelectedPreset('custom');
     setDurations((prev) => ({
@@ -721,6 +878,7 @@ const Timer = () => {
   };
   const streakCount = calculateStreak(dailyStats);
   const levelInfo = getLevelInfo(lifetimePoints);
+  const motivationalQuote = motivationalQuotes[motivationalQuoteIndex];
   const dailyMissions = dailyMissionCatalog.map((mission) => {
     const value = todayStats[mission.stat] || 0;
     const missionKey = `${todayKey}:${mission.id}`;
@@ -795,20 +953,6 @@ const Timer = () => {
       )}
 
       <div className="timer-shell">
-        <section className="preset-strip">
-          {presetPlans.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              className={`preset-card ${selectedPreset === preset.id ? 'active' : ''}`}
-              onClick={() => handlePresetChange(preset.id)}
-            >
-              <span className="preset-label">{preset.label}</span>
-              <strong>{preset.name}</strong>
-            </button>
-          ))}
-        </section>
-
         <div className="timer-layout">
           <div className="timer-main-panel">
             <div className="timer-toolbar">
@@ -840,6 +984,7 @@ const Timer = () => {
               currentTask={currentTask}
               presetName={activePreset.name}
               coachMessage={coachMessage}
+              motivationalQuote={motivationalQuote}
               timerStyle={timerStyle}
               userPhoto={userPhoto}
             />

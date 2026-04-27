@@ -1,8 +1,4 @@
-/**
- * ShortBreakState Class
- * Implements the Short Break state in the State Pattern
- * During short break state, the timer counts down break duration
- */
+
 const TimerState = require('./TimerState');
 const WorkState = require('./WorkState');
 

@@ -1,13 +1,8 @@
-/**
- * Authentication Controller
- * Handles user authentication and registration
- */
+
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 
-/**
- * Register a new user
- */
+
 exports.register = async (req, res) => {
   try {
     const { username, email, password } = req.body;
@@ -90,7 +85,7 @@ exports.login = async (req, res) => {
       });
     }
 
-    // Compare passwords
+  
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
       return res.status(401).json({ 
@@ -99,7 +94,6 @@ exports.login = async (req, res) => {
       });
     }
 
-    // Generate token
     const token = jwt.sign(
       { userId: user._id, username: user.username },
       process.env.JWT_SECRET || 'your-secret-key',

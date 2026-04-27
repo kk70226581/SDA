@@ -1,19 +1,15 @@
-/**
- * Focus Timer Backend Server
- * Express server with MongoDB integration
- * Implements State Pattern for timer functionality
- */
+
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const dotenv = require('dotenv');
 
-// Load environment variables
+
 dotenv.config();
 
 const app = express();
 
-// Middleware
+
 app.use(cors());
 app.use(express.json({ limit: '3mb' }));
 app.use(express.urlencoded({ extended: true, limit: '3mb' }));
@@ -37,10 +33,12 @@ const connectDB = async () => {
 const authRoutes = require('./routes/authRoutes');
 const timerRoutes = require('./routes/timerRoutes');
 const sessionRoutes = require('./routes/sessionRoutes');
+const userStateRoutes = require('./routes/userStateRoutes');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/timer', timerRoutes);
 app.use('/api/sessions', sessionRoutes);
+app.use('/api/user-state', userStateRoutes);
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -60,7 +58,8 @@ app.get('/', (req, res) => {
     endpoints: {
       auth: '/api/auth',
       timer: '/api/timer',
-      sessions: '/api/sessions'
+      sessions: '/api/sessions',
+      userState: '/api/user-state'
     }
   });
 });

@@ -18,6 +18,7 @@ const TimerDisplay = ({
   currentTask,
   presetName,
   coachMessage,
+  motivationalQuote,
   timerStyle,
   userPhoto
 }) => {
@@ -88,6 +89,13 @@ const TimerDisplay = ({
           ></div>
         </div>
       </div>
+
+      {motivationalQuote && (
+        <figure className="timer-quote" key={motivationalQuote.text}>
+          <blockquote>{motivationalQuote.text}</blockquote>
+          <figcaption>{motivationalQuote.tone}</figcaption>
+        </figure>
+      )}
 
       <div className="timer-subline">
         <span>{currentTask || presetName}</span>

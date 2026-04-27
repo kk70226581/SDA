@@ -28,6 +28,15 @@ const sessionSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  wasSkipped: {
+    type: Boolean,
+    default: false
+  },
+  pointsEarned: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   subject: {
     type: String,
     default: 'General'

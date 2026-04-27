@@ -57,7 +57,6 @@
   margin: 0 auto;
 }
 
-.preset-card,
 .study-card {
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 1.25rem;
@@ -65,41 +64,6 @@
   color: #fffaf5;
   backdrop-filter: blur(20px);
   box-shadow: 0 22px 60px rgba(4, 8, 18, 0.22);
-}
-
-.preset-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.55rem;
-  margin-bottom: 0.8rem;
-}
-
-.preset-card {
-  padding: 0.72rem 0.8rem;
-  text-align: left;
-  cursor: pointer;
-}
-
-.preset-card.active {
-  border-color: rgba(251, 146, 60, 0.7);
-  background:
-    radial-gradient(circle at top right, rgba(251, 146, 60, 0.25), transparent 40%),
-    rgba(11, 15, 28, 0.7);
-  transform: translateY(-2px);
-}
-
-.preset-card strong {
-  display: block;
-  margin: 0.26rem 0 0;
-  font-size: 0.96rem;
-}
-
-.preset-label {
-  color: #fdba74;
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 .timer-layout {
@@ -545,7 +509,6 @@
     padding: 0.8rem 0 1.75rem;
   }
 
-  .preset-strip,
   .timer-toolbar,
   .timer-state-picker,
   .timer-side-panel,
@@ -553,8 +516,7 @@
     grid-template-columns: 1fr;
   }
 
-  .study-card,
-  .preset-card {
+  .study-card {
     border-radius: 1rem;
   }
 
@@ -573,8 +535,7 @@
     right: -4rem;
   }
 
-  .study-card,
-  .preset-card {
+  .study-card {
     padding: 1rem;
   }
 

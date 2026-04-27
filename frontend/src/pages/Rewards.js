@@ -1,20 +1,14 @@
-import React, { useState } from 'react';
-import { getUserStorageKey } from '../utils/authStorage';
+import React, { useEffect, useState } from 'react';
+import { getStoredAuth } from '../utils/authStorage';
+import { userStateService } from '../services/userStateService';
 import { getLevelInfo, rewardCatalog } from '../utils/focusGame';
+import {
+  getDurableTimerState,
+  getStoredTimerState,
+  mergeDurableTimerState,
+  saveStoredTimerState
+} from '../utils/timerStateStorage';
 import './Rewards.css';
-
-const getStoredTimerState = () => {
-  try {
-    return JSON.parse(window.localStorage.getItem(getUserStorageKey('focus-timer-dashboard-state'))) || {};
-  } catch (error) {
-    console.error('Unable to read rewards state', error);
-    return {};
-  }
-};
-
-const saveTimerState = (nextState) => {
-  window.localStorage.setItem(getUserStorageKey('focus-timer-dashboard-state'), JSON.stringify(nextState));
-};
 
 const getRewardInitials = (name) => name
   .split(' ')
@@ -32,6 +26,24 @@ const Rewards = () => {
   const [timerState, setTimerState] = useState(getStoredTimerState);
   const [message, setMessage] = useState(timerState.lastRewardMessage || 'Finish sessions. Spend points.');
 
+  useEffect(() => {
+    const authUser = getStoredAuth();
+    if (!authUser?.userId) return;
+
+    userStateService.getUserState(authUser.userId)
+      .then((response) => {
+        if (!response?.data) return;
+        setTimerState((prev) => {
+          const nextState = mergeDurableTimerState(prev, response.data);
+          saveStoredTimerState(nextState);
+          return nextState;
+        });
+      })
+      .catch((error) => {
+        console.error('Unable to read rewards state from backend', error);
+      });
+  }, []);
+
   const focusPoints = timerState.focusPoints || 0;
   const lifetimePoints = timerState.lifetimePoints || 0;
   const customRewards = timerState.customRewards || [];
@@ -46,7 +58,16 @@ const Rewards = () => {
   const updateTimerState = (updater) => {
     setTimerState((prev) => {
       const nextState = updater(prev);
-      saveTimerState(nextState);
+      saveStoredTimerState(nextState);
+
+      const authUser = getStoredAuth();
+      if (authUser?.userId) {
+        userStateService.updateUserState(authUser.userId, getDurableTimerState(nextState))
+          .catch((error) => {
+            console.error('Unable to sync rewards state to backend', error);
+          });
+      }
+
       return nextState;
     });
   };

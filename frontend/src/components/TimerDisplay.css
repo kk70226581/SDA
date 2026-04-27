@@ -338,6 +338,73 @@
   transition: width 0.3s ease;
 }
 
+.timer-quote {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: center;
+  margin: 0.75rem 0 0;
+  padding: 0.72rem 0.85rem 0.72rem 1rem;
+  overflow: hidden;
+  border-left: 3px solid var(--ring-accent);
+  border-radius: 0.9rem;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--ring-accent) 15%, transparent), rgba(255, 255, 255, 0.055)),
+    rgba(255, 255, 255, 0.055);
+  animation: quoteFadeIn 0.45s ease both;
+}
+
+.timer-quote::before {
+  content: '"';
+  position: absolute;
+  left: 0.45rem;
+  top: -0.35rem;
+  color: color-mix(in srgb, var(--ring-accent) 38%, transparent);
+  font-size: 3.2rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.timer-quote blockquote {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: #fffaf5;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.42;
+}
+
+.timer-quote figcaption {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 5.4rem;
+  padding: 0.42rem 0.58rem;
+  border: 1px solid color-mix(in srgb, var(--ring-accent) 38%, rgba(255, 255, 255, 0.12));
+  border-radius: 0.72rem;
+  background: rgba(8, 12, 23, 0.42);
+  color: #fed7aa;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+@keyframes quoteFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .timer-subline {
   display: flex;
   justify-content: space-between;
@@ -403,6 +470,15 @@
   .timer-subline {
     display: grid;
     gap: 0.3rem;
+  }
+
+  .timer-quote {
+    grid-template-columns: 1fr;
+    gap: 0.55rem;
+  }
+
+  .timer-quote figcaption {
+    justify-self: flex-start;
   }
 
   .timer-subline span:last-child {

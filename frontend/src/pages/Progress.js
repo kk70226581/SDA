@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { getUserStorageKey } from '../utils/authStorage';
+import React, { useEffect, useMemo, useState } from 'react';
+import { getStoredAuth } from '../utils/authStorage';
+import { userStateService } from '../services/userStateService';
 import {
   badgeCatalog,
   calculateStreak,
@@ -9,19 +10,33 @@ import {
   getWeekAnalytics
 } from '../utils/focusGame';
 import { getStoredSessionHistory } from '../utils/sessionHistoryStorage';
+import {
+  getStoredTimerState,
+  mergeDurableTimerState,
+  saveStoredTimerState
+} from '../utils/timerStateStorage';
 import './Progress.css';
 
-const getStoredTimerState = () => {
-  try {
-    return JSON.parse(window.localStorage.getItem(getUserStorageKey('focus-timer-dashboard-state'))) || {};
-  } catch (error) {
-    console.error('Unable to read progress state', error);
-    return {};
-  }
-};
-
 const Progress = () => {
-  const [timerState] = useState(getStoredTimerState);
+  const [timerState, setTimerState] = useState(getStoredTimerState);
+
+  useEffect(() => {
+    const authUser = getStoredAuth();
+    if (!authUser?.userId) return;
+
+    userStateService.getUserState(authUser.userId)
+      .then((response) => {
+        if (!response?.data) return;
+        setTimerState((prev) => {
+          const nextState = mergeDurableTimerState(prev, response.data);
+          saveStoredTimerState(nextState);
+          return nextState;
+        });
+      })
+      .catch((error) => {
+        console.error('Unable to read progress state from backend', error);
+      });
+  }, []);
   const sessionLog = useMemo(() => {
     const savedHistory = getStoredSessionHistory();
     return savedHistory.length ? savedHistory : timerState.sessionLog || [];

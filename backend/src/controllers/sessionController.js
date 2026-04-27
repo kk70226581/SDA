@@ -9,7 +9,16 @@ const Session = require('../models/Session');
  */
 exports.createSession = async (req, res) => {
   try {
-    const { userId, sessionType, durationMinutes, subject, focusLevel } = req.body;
+    const {
+      userId,
+      sessionType,
+      durationMinutes,
+      subject,
+      focusLevel,
+      distractions = 0,
+      pointsEarned = 0,
+      wasSkipped = false
+    } = req.body;
 
     const session = new Session({
       userId,
@@ -17,7 +26,10 @@ exports.createSession = async (req, res) => {
       durationMinutes,
       subject,
       focusLevel,
-      completed: true
+      distractions,
+      pointsEarned,
+      wasSkipped,
+      completed: !wasSkipped
     });
 
     await session.save();
